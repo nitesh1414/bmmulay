@@ -11,7 +11,8 @@ final class Cache
 {
     private static function dir(): string
     {
-        $dir = BMM_ROOT . '/database/cache';
+        // Runtime data belongs in storage/, which is writable and never served.
+        $dir = BMM_ROOT . '/storage/cache';
         if (!is_dir($dir)) {
             @mkdir($dir, 0775, true);
         }
