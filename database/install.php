@@ -10,6 +10,8 @@
 
 declare(strict_types=1);
 
+use App\Core\DB;
+
 if (PHP_SAPI === 'cli') {
     $_SERVER['HTTP_HOST'] = $_SERVER['HTTP_HOST'] ?? 'localhost';
 }
@@ -42,17 +44,31 @@ $config = require $configFile;
 $GLOBALS['bmm_config'] = $config;
 date_default_timezone_set($config['app']['timezone'] ?? 'Asia/Kolkata');
 
+// Load the application bootstrap so the App\ autoloader, config and error
+// handling are all available here (this is what registers App\Core\DB).
+// This must run BEFORE any output: the bootstrap calls session_start(), which
+// PHP refuses once headers have been sent.
+require BMM_ROOT . '/app/bootstrap.php';
+
+// Page shell (after the bootstrap, now that headers can still be sent).
 if (!$isCli) {
+    header('Content-Type: text/html; charset=UTF-8');
     echo '<!doctype html><meta charset="utf-8"><title>Install — '
        . htmlspecialchars($config['app']['name'] ?? 'B M Mulay')
        . '</title><body style="font-family:system-ui;max-width:720px;margin:8vh auto;line-height:1.6;color:#0A2540">'
        . '<h1 style="font-size:22px">Installing B M Mulay &amp; Co. CMS</h1>';
 }
 
-session_start();
-require BMM_ROOT . '/app/helpers.php';
-
-use App\Core\DB;
+// The bootstrap handler renders an HTML error page for web requests. In the
+// installer we handle errors ourselves so the report stays readable in a
+// terminal as well as in the browser.
+if ($isCli) {
+    set_exception_handler(static function (Throwable $e): void {
+        fwrite(STDERR, "\n✗ " . get_class($e) . ': ' . $e->getMessage() . "\n");
+        fwrite(STDERR, '  in ' . $e->getFile() . ':' . $e->getLine() . "\n");
+        exit(1);
+    });
+}
 
 // ---------------------------------------------------------------------------
 // Safety: once installed, require the admin session to run again
@@ -108,11 +124,31 @@ if ($sql === false) {
     out('✗ Could not read database/schema.sql', '#b91c1c');
     exit(1);
 }
-// Split on statements that end with ";" at the end of a line, ignoring comments
-$statements = array_filter(
-    array_map('trim', preg_split('/;\s*(?:\r?\n|$)/', $sql) ?: []),
-    static fn (string $s): bool => $s !== '' && !str_starts_with($s, '--')
-);
+/**
+ * Split schema.sql into statements.
+ *
+ * Comment lines must be stripped *inside* each chunk, not by dropping a whole
+ * chunk: every CREATE TABLE follows a "-- Section" comment, so a naive
+ * "skip statements starting with --" filter silently skipped most tables.
+ */
+$statements = [];
+foreach (preg_split('/;\s*(?:\r?\n|$)/', $sql) ?: [] as $chunk) {
+    $lines = [];
+    foreach (preg_split('/\r?\n/', $chunk) ?: [] as $line) {
+        $line = trim($line);
+        if ($line === '' || str_starts_with($line, '--') || str_starts_with($line, '#')) {
+            continue;
+        }
+        $lines[] = $line;
+    }
+    if ($lines) {
+        $statements[] = implode("\n", $lines);
+    }
+}
+if (!$statements) {
+    out('✗ database/schema.sql contained no SQL statements.', '#b91c1c');
+    exit(1);
+}
 foreach ($statements as $statement) {
     $pdo->exec($statement);
 }
@@ -143,32 +179,38 @@ if (!$existingAdmin) {
 $seed = require __DIR__ . '/seed.php';
 
 foreach ($seed['settings'] as $key => $value) {
-    DB::run(
-        'INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = `value`',
-        [$key, (string) $value]
-    );
+    // Do not overwrite settings that were already edited in the CMS.
+    $exists = DB::value('SELECT `key` FROM settings WHERE `key` = ?', [$key]);
+    if ($exists === null) {
+        DB::run('INSERT INTO settings (`key`, `value`) VALUES (?, ?)', [$key, (string) $value]);
+    }
 }
 out('✓ Settings seeded (' . count($seed['settings']) . ' keys).');
 
 if (($config['seed_demo_content'] ?? true) !== false) {
     // Services
     foreach ($seed['services'] as $service) {
+        $service += ['slug' => slugify($service['title'])];
+        if (DB::value('SELECT id FROM services WHERE slug = ?', [$service['slug']])) {
+            continue;
+        }
         DB::run(
             'INSERT INTO services (title, slug, category, icon, short_desc, description, bullet_points, price_note,
                 is_featured, is_active, sort_order, created_at, updated_at)
              VALUES (:title, :slug, :category, :icon, :short_desc, :description, :bullet_points, :price_note,
-                :is_featured, 1, :sort_order, NOW(), NOW())
-             ON DUPLICATE KEY UPDATE title = VALUES(title)',
-            $service + ['slug' => slugify($service['title'])]
+                :is_featured, 1, :sort_order, NOW(), NOW())',
+            $service
         );
     }
     out('✓ Services seeded (' . count($seed['services']) . ').');
 
     foreach ($seed['home_blocks'] as $block) {
+        if (DB::value('SELECT id FROM home_blocks WHERE block_key = ?', [$block['block_key']])) {
+            continue;
+        }
         DB::run(
             'INSERT INTO home_blocks (block_key, label, title, subtitle, body, image, cta_label, cta_url, sort_order, is_active)
-             VALUES (:block_key, :label, :title, :subtitle, :body, :image, :cta_label, :cta_url, :sort_order, 1)
-             ON DUPLICATE KEY UPDATE title = VALUES(title), subtitle = VALUES(subtitle), body = VALUES(body)',
+             VALUES (:block_key, :label, :title, :subtitle, :body, :image, :cta_label, :cta_url, :sort_order, 1)',
             $block
         );
     }
@@ -200,22 +242,27 @@ if (($config['seed_demo_content'] ?? true) !== false) {
     }
     $categoryIds = [];
     foreach ($seed['categories'] as $category) {
-        DB::run(
-            'INSERT INTO categories (name, slug, description, color) VALUES (:name, :slug, :description, :color)
-             ON DUPLICATE KEY UPDATE name = VALUES(name)',
-            $category
-        );
-        $categoryIds[$category['slug']] = (int) DB::value('SELECT id FROM categories WHERE slug = ?', [$category['slug']]);
+        $existingId = (int) DB::value('SELECT id FROM categories WHERE slug = ?', [$category['slug']]);
+        if (!$existingId) {
+            DB::run(
+                'INSERT INTO categories (name, slug, description, color) VALUES (:name, :slug, :description, :color)',
+                $category
+            );
+            $existingId = (int) DB::value('SELECT id FROM categories WHERE slug = ?', [$category['slug']]);
+        }
+        $categoryIds[$category['slug']] = $existingId;
     }
     out('✓ Team, testimonials, FAQs, announcements and categories seeded.');
 
     // CMS pages
     $pages = require __DIR__ . '/content/pages.php';
     foreach ($pages as $slug => $page) {
+        if (DB::value('SELECT id FROM pages WHERE slug = ?', [$slug])) {
+            continue;
+        }
         DB::run(
             'INSERT INTO pages (title, slug, content, status, show_in_footer, sort_order, meta_title, meta_description)
-             VALUES (:title, :slug, :content, "published", :show_in_footer, :sort_order, :meta_title, :meta_description)
-             ON DUPLICATE KEY UPDATE title = VALUES(title)',
+             VALUES (:title, :slug, :content, "published", :show_in_footer, :sort_order, :meta_title, :meta_description)',
             [
                 'title'            => $page['title'],
                 'slug'             => $slug,
@@ -254,9 +301,14 @@ if (($config['seed_demo_content'] ?? true) !== false) {
         ]);
         foreach ($post['tags'] ?? [] as $tag) {
             $tagSlug = slugify($tag);
-            DB::run('INSERT INTO tags (name, slug) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)', [$tag, $tagSlug]);
             $tagId = (int) DB::value('SELECT id FROM tags WHERE slug = ?', [$tagSlug]);
-            DB::run('INSERT IGNORE INTO post_tags (post_id, tag_id) VALUES (?, ?)', [$postId, $tagId]);
+            if (!$tagId) {
+                DB::run('INSERT INTO tags (name, slug) VALUES (?, ?)', [$tag, $tagSlug]);
+                $tagId = (int) DB::value('SELECT id FROM tags WHERE slug = ?', [$tagSlug]);
+            }
+            if ($tagId && !DB::value('SELECT post_id FROM post_tags WHERE post_id = ? AND tag_id = ?', [$postId, $tagId])) {
+                DB::run('INSERT INTO post_tags (post_id, tag_id) VALUES (?, ?)', [$postId, $tagId]);
+            }
         }
         $created++;
     }
@@ -268,7 +320,7 @@ if (($config['seed_demo_content'] ?? true) !== false) {
 // ---------------------------------------------------------------------------
 // Folders
 // ---------------------------------------------------------------------------
-foreach (['uploads', 'database/cache'] as $dir) {
+foreach (['uploads', 'storage/cache', 'storage/sessions'] as $dir) {
     if (!is_dir(BMM_ROOT . '/' . $dir)) {
         @mkdir(BMM_ROOT . '/' . $dir, 0775, true);
     }

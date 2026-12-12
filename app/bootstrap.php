@@ -69,10 +69,15 @@ error_reporting(E_ALL);
 
 set_exception_handler(static function (\Throwable $e) use ($debug): void {
     error_log('[bmm] ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
-    if (!headers_sent()) {
+    if (!headers_sent() && PHP_SAPI !== 'cli') {
         http_response_code(500);
     }
-    if ($debug && PHP_SAPI !== 'cli') {
+    if (PHP_SAPI === 'cli') {
+        // CLI scripts (installer, admin tools) get a plain-text report.
+        fwrite(STDERR, 'Error: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine() . PHP_EOL);
+        return;
+    }
+    if ($debug) {
         echo '<div style="font-family:ui-monospace,monospace;padding:24px;max-width:900px;margin:40px auto;background:#fff5f5;border:1px solid #f3c1c1;border-radius:10px;color:#7f1d1d">'
            . '<h1 style="font-size:18px;margin:0 0 12px">' . htmlspecialchars(get_class($e)) . '</h1>'
            . '<p style="font-weight:600">' . htmlspecialchars($e->getMessage()) . '</p>'
@@ -80,9 +85,7 @@ set_exception_handler(static function (\Throwable $e) use ($debug): void {
            . '<pre style="white-space:pre-wrap;font-size:12px;color:#7c2d12">' . htmlspecialchars($e->getTraceAsString()) . '</pre></div>';
         return;
     }
-    if (PHP_SAPI !== 'cli') {
-        \App\Core\View::render('errors/500', ['title' => 'Something went wrong'], 'layouts/site');
-    }
+    \App\Core\View::render('errors/500', ['title' => 'Something went wrong'], 'layouts/site');
 });
 
 register_shutdown_function(static function () use ($debug): void {

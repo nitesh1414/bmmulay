@@ -76,11 +76,51 @@ final class DB
     {
         $start = microtime(true);
         $statement = self::connect()->prepare($sql);
-        $statement->execute($params);
+        try {
+            if (self::hasNamedPlaceholders($params)) {
+                // MySQL runs with ATTR_EMULATE_PREPARES = false, so an array of
+                // named values has to be bound explicitly. Passing it straight to
+                // execute() leaves the placeholders unbound.
+                foreach ($params as $key => $value) {
+                    $statement->bindValue(
+                        is_int($key) ? $key + 1 : ':' . ltrim((string) $key, ':'),
+                        $value,
+                        self::paramType($value)
+                    );
+                }
+                $statement->execute();
+            } else {
+                $statement->execute(array_values($params));
+            }
+        } catch (\PDOException $e) {
+            error_log('[bmm] ' . $e->getMessage() . ' — ' . preg_replace('/\s+/', ' ', $sql));
+            throw $e;
+        }
         if (config('app.debug')) {
             self::$log[] = ['sql' => $sql, 'time' => round((microtime(true) - $start) * 1000, 2)];
         }
         return $statement;
+    }
+
+    /** True when at least one parameter is keyed by name (":name" style). */
+    private static function hasNamedPlaceholders(array $params): bool
+    {
+        foreach (array_keys($params) as $key) {
+            if (is_string($key)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function paramType(mixed $value): int
+    {
+        return match (true) {
+            is_int($value)  => PDO::PARAM_INT,
+            is_bool($value) => PDO::PARAM_BOOL,
+            is_null($value) => PDO::PARAM_NULL,
+            default         => PDO::PARAM_STR,
+        };
     }
 
     public static function get(string $sql, array $params = []): ?array

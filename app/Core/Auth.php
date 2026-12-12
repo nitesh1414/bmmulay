@@ -12,21 +12,34 @@ final class Auth
     private const MAX_ATTEMPTS = 6;
     private const LOCK_MINUTES = 10;
 
+    /** Memoised current user; cleared whenever the session identity changes. */
+    private static ?array $cachedUser = null;
+    private static bool $userLoaded = false;
+
     public static function user(): ?array
     {
-        static $cached = null;
-        static $loaded = false;
-        if ($loaded) {
-            return $cached;
+        if (self::$userLoaded) {
+            return self::$cachedUser;
         }
-        $loaded = true;
+        self::$userLoaded = true;
 
         $id = $_SESSION['admin_id'] ?? null;
         if (!$id) {
             return null;
         }
-        $cached = DB::get('SELECT * FROM users WHERE id = ? AND is_active = 1', [(int) $id]);
-        return $cached;
+        self::$cachedUser = DB::get('SELECT * FROM users WHERE id = ? AND is_active = 1', [(int) $id]);
+        return self::$cachedUser;
+    }
+
+    /**
+     * Forget the memoised user. Must be called after the session identity
+     * changes, otherwise a request that resolved "no user" before login would
+     * keep reporting check() === false for the rest of that request.
+     */
+    public static function forgetUser(): void
+    {
+        self::$cachedUser = null;
+        self::$userLoaded = false;
     }
 
     public static function check(): bool
@@ -60,6 +73,7 @@ final class Auth
 
         session_regenerate_id(true);
         $_SESSION['admin_id'] = (int) $user['id'];
+        self::forgetUser();
         DB::delete('login_attempts', 'email = ?', [$email]);
         DB::update('users', ['last_login_at' => date('Y-m-d H:i:s')], 'id = :id', ['id' => $user['id']]);
 
@@ -79,6 +93,7 @@ final class Auth
             setcookie('bmm_remember', '', ['expires' => time() - 3600, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
         }
         unset($_SESSION['admin_id']);
+        self::forgetUser();
         session_regenerate_id(true);
     }
 
