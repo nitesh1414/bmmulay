@@ -1,0 +1,2 @@
+# Session files live here — never serve them over HTTP.
+Require all denied

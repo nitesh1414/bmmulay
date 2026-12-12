@@ -1,0 +1,17 @@
+# Local configuration (copy config/config.example.php to config/config.php)
+/config/config.php
+
+# Uploaded media (kept on the server, not in version control)
+/uploads/*
+!/uploads/.htaccess
+!/uploads/.gitkeep
+
+# Local preview / tooling
+/.screens/
+/node_modules
+/.tmp-design
+/database/*.sqlite
+/database/*.sqlite-journal
+.DS_Store
+Thumbs.db
+*.log
