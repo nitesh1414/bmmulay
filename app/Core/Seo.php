@@ -124,8 +124,6 @@ final class Seo
             ['loc' => base_url('blog'), 'priority' => '0.9', 'changefreq' => 'daily'],
             ['loc' => base_url('contact'), 'priority' => '0.9', 'changefreq' => 'monthly'],
             ['loc' => base_url('faq'), 'priority' => '0.7', 'changefreq' => 'monthly'],
-            ['loc' => base_url('privacy-policy'), 'priority' => '0.3', 'changefreq' => 'yearly'],
-            ['loc' => base_url('terms'), 'priority' => '0.3', 'changefreq' => 'yearly'],
         ];
 
         foreach (DB::all("SELECT slug, updated_at FROM services WHERE is_active = 1") as $row) {
@@ -144,7 +142,11 @@ final class Seo
                 'changefreq' => 'monthly',
             ];
         }
+        // CMS pages live under /p/{slug}. "about" already has a dedicated route.
         foreach (DB::all("SELECT slug, updated_at FROM pages WHERE status = 'published'") as $row) {
+            if (in_array($row['slug'], ['about'], true)) {
+                continue;
+            }
             $urls[] = [
                 'loc'        => base_url('p/' . $row['slug']),
                 'lastmod'    => date('c', strtotime((string) $row['updated_at'])),

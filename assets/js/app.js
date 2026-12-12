@@ -85,8 +85,27 @@
             io.unobserve(el);
           }
         });
-      }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+      }, { rootMargin: '0px 0px -6% 0px', threshold: 0 });
+
+      // Tall sections never reach a higher threshold, so reveal as soon as any
+      // part enters the viewport. The sweep below is the safety net for fast
+      // scrolling (or a browser that reports intersections late).
+      var revealInView = function () {
+        revealEls.forEach(function (el) {
+          if (el.classList.contains('is-visible')) return;
+          var rect = el.getBoundingClientRect();
+          if (rect.top < window.innerHeight && rect.bottom > 0) {
+            el.classList.add('is-visible');
+            io.unobserve(el);
+          }
+        });
+      };
+
       revealEls.forEach(function (el) { io.observe(el); });
+      window.addEventListener('scroll', revealInView, { passive: true });
+      window.addEventListener('load', revealInView);
+      setTimeout(revealInView, 700);
+      window.addEventListener('pageshow', revealInView);
     } else {
       revealEls.forEach(function (el) { el.classList.add('is-visible'); });
     }

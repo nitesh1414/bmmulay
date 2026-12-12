@@ -55,6 +55,10 @@ if (!$prefillService && !empty($_SESSION['_contact_ctx'])) {
                 src="https://www.google.com/maps?q=<?= e($mapQuery) ?>&output=embed"
                 loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
       </div>
+      <a class="link-arrow map-link" href="https://www.google.com/maps/search/?api=1&amp;query=<?= e($mapQuery) ?>"
+         target="_blank" rel="noopener">
+        <?= icon('map-pin') ?> Open the office in Google Maps <?= icon('arrow-right') ?>
+      </a>
     </div>
 
     <div class="form-card" id="enquiry-form">

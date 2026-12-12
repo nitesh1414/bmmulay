@@ -63,3 +63,4 @@ $noindex = $noindex ?? false;
 <?php foreach (($jsonLd ?? []) as $schema): ?>
 <script type="application/ld+json"><?= json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?></script>
 <?php endforeach; ?>
+<noscript><style>[data-reveal]{opacity:1 !important;transform:none !important}</style></noscript>
