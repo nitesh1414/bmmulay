@@ -208,7 +208,10 @@
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {
+      // The app may be served from a subdirectory (…/LIVEpro/bmmulay); the
+      // worker must be scoped to that folder, not to the document root.
+      var base = typeof window.BMM_BASE === 'string' ? window.BMM_BASE : '';
+      navigator.serviceWorker.register(base + '/sw.js', { scope: base + '/' }).catch(function () {
         /* registration failures are non-fatal */
       });
     });

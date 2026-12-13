@@ -29,6 +29,69 @@ $GLOBALS['bmm_config'] = require $configFile;
 date_default_timezone_set($GLOBALS['bmm_config']['app']['timezone'] ?? 'Asia/Kolkata');
 
 // ---------------------------------------------------------------------------
+// Base path
+// ---------------------------------------------------------------------------
+// The app may be installed in a subdirectory (XAMPP's htdocs/LIVEpro/bmmulay)
+// or at the document root. Derive the path from where index.php actually sits
+// instead of trusting a hand-written app.url, so links, assets and the router
+// all agree even when the folder is renamed.
+if (!defined('BMM_BASE')) {
+    define('BMM_BASE', bmm_detect_base_path());
+}
+
+/**
+ * URL path the application is served from, without a trailing slash:
+ * '' at the document root, '/LIVEpro/bmmulay' in a subdirectory.
+ */
+function bmm_detect_base_path(): string
+{
+    // Explicit override wins (useful behind a proxy that rewrites the path).
+    $declared = $GLOBALS['bmm_config']['app']['base_path'] ?? null;
+    if (is_string($declared) && $declared !== '') {
+        return $declared === '/' ? '' : '/' . trim($declared, '/');
+    }
+
+    $root = BMM_ROOT;
+
+    // Under the built-in server or PHP-WASM the doc root is the project itself.
+    $docRoot = isset($_SERVER['DOCUMENT_ROOT']) ? realpath((string) $_SERVER['DOCUMENT_ROOT']) : false;
+    if ($docRoot && $docRoot !== false && str_starts_with((string) realpath($root), $docRoot)) {
+        $relative = trim(str_replace('\\', '/', substr((string) realpath($root), strlen($docRoot))), '/');
+        if ($relative !== '') {
+            return '/' . $relative;
+        }
+    }
+
+    // Fall back to where the executing script lives (…/sub/dir/index.php).
+    // An empty remainder means index.php sits *in* the project root, so the
+    // base is '' — returning '/' here would produce "//assets/…" URLs.
+    $script = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+    if ($script !== '') {
+        $dir = str_replace('\\', '/', dirname($script));
+        $rootNorm = str_replace('\\', '/', $root);
+        if (str_starts_with($dir, $rootNorm)) {
+            $relative = trim(substr($dir, strlen($rootNorm)), '/');
+            return $relative === '' ? '' : '/' . $relative;
+        }
+    }
+
+    // Last resort: the URL of the entry script. Apache sets SCRIPT_NAME to
+    // "/subdir/index.php", so its folder is the install path. Only trust it
+    // when the request really is inside that folder, otherwise a mismatch
+    // would break routing at the document root.
+    $scriptName = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+    // Only a rooted path like "/subdir/index.php" describes an install folder;
+    // "index.php" (no leading slash) says nothing about the URL layout.
+    $scriptDir = str_starts_with($scriptName, '/') ? rtrim(dirname($scriptName), '/') : '';
+    $uri = (string) (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/');
+    if ($scriptDir !== '' && $scriptDir !== '.' && ($uri === $scriptDir || str_starts_with($uri, $scriptDir . '/'))) {
+        return $scriptDir;
+    }
+
+    return '';
+}
+
+// ---------------------------------------------------------------------------
 // PSR-4 style autoloader for the App\ namespace
 // ---------------------------------------------------------------------------
 spl_autoload_register(static function (string $class): void {

@@ -1,5 +1,6 @@
 /* B M Mulay & Co. — service worker (generated) */
 const VERSION = 'bmm-<?= e($version) ?>';
+const BASE = <?= json_encode(site_base_path(), JSON_UNESCAPED_SLASHES) ?>;
 const PRECACHE = <?= json_encode($precache, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) ?>;
 const OFFLINE = <?= json_encode($offline, JSON_UNESCAPED_SLASHES) ?>;
 const STATIC_CACHE = VERSION + '-static';
@@ -94,7 +95,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;               // let cross-origin pass through
-  if (url.pathname.startsWith('/admin') || url.pathname.startsWith('/sw.js')) return;
+  if (url.pathname.startsWith(BASE + '/admin') || url.pathname === BASE + '/sw.js') return;
   if (url.searchParams.has('no-sw')) return;
 
   event.respondWith((async () => {

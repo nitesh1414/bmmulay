@@ -9,6 +9,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PHP } from '@php-wasm/universal';
 import { loadNodeRuntime, useHostFilesystem } from '@php-wasm/node';
@@ -32,6 +33,21 @@ let freshSession = false;
 
 function randomSessionId() {
   return Array.from({ length: 26 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('');
+}
+
+/** Session cookie name from config/config.php (app.session_name), bmm_session by default. */
+let cachedSessionName = null;
+function readSessionName() {
+  if (cachedSessionName) return cachedSessionName;
+  cachedSessionName = 'bmm_session';
+  try {
+    const config = readFileSync(path.join(ROOT, 'config/config.php'), 'utf8');
+    const match = config.match(/'session_name'\s*=>\s*'([^']+)'/);
+    if (match) cachedSessionName = match[1];
+  } catch {
+    /* fall back to the default above */
+  }
+  return cachedSessionName;
 }
 
 const server = http.createServer(async (req, res) => {
@@ -65,17 +81,30 @@ const server = http.createServer(async (req, res) => {
   }
   headers['host'] = req.headers.host || 'localhost';
 
+  // The PHP-WASM runtime is shared between requests, so the session id has to
+  // come from the browser cookie. The cookie name is the one configured for the
+  // app (`app.session_name`, bmm_session by default) — hardcoding PHPSESSID here
+  // made the server hand back a session id the app then never read, so logins
+  // silently failed to stick.
   const cookieHeader = req.headers.cookie || '';
-  const sidMatch = cookieHeader.match(/PHPSESSID=([^;]+)/);
+  const sessionName = readSessionName();
+  const sidMatch = cookieHeader.match(new RegExp('(?:^|;\\s*)' + sessionName + '=([^;]+)'));
   const sessionId = sidMatch ? sidMatch[1] : randomSessionId();
 
-  // The PHP-WASM runtime is shared between requests, so the session id must
-  // come from the browser cookie. A visitor without one gets a freshly
-  // generated id, and the response carries that cookie back to the browser.
+  // A visitor without one gets a freshly generated id, and the response carries
+  // that cookie back to the browser.
   if (!sidMatch) freshSession = true;
 
+  // php-wasm rewrites SCRIPT_NAME / DOCUMENT_ROOT to match relativeUri after
+  // the `env` below is applied, which would make the app think it is installed
+  // in a subdirectory and 404 every route. The real entry script is index.php
+  // at the project root, so assert that inside the script, where it sticks.
   const script = '<?php ' +
+    'session_name(' + JSON.stringify(sessionName) + '); ' +
     'if (session_status() === PHP_SESSION_NONE) { session_id(' + JSON.stringify(sessionId) + '); } ' +
+    '$_SERVER["SCRIPT_NAME"] = "/index.php"; ' +
+    '$_SERVER["SCRIPT_FILENAME"] = ' + JSON.stringify(ROOT + '/index.php') + '; ' +
+    '$_SERVER["DOCUMENT_ROOT"] = ' + JSON.stringify(ROOT) + '; ' +
     'require ' + JSON.stringify(ROOT + '/config/preview-bootstrap.php') + '; ' +
     '\\App\\Core\\Router::dispatch();';
 
@@ -126,9 +155,9 @@ const server = http.createServer(async (req, res) => {
   // Make sure a first-time visitor always receives a session cookie, even if
   // PHP did not emit one (session_start() only sends a cookie on a new id).
   if (freshSession) {
-    const issued = [].concat(outHeaders['set-cookie'] || []).some((v) => /PHPSESSID=/.test(String(v)));
+    const issued = [].concat(outHeaders['set-cookie'] || []).some((v) => String(v).startsWith(sessionName + '='));
     if (!issued) {
-      outHeaders['set-cookie'] = ['PHPSESSID=' + sessionId + '; path=/; HttpOnly; SameSite=Lax'];
+      outHeaders['set-cookie'] = [sessionName + '=' + sessionId + '; path=/; HttpOnly; SameSite=Lax'];
     }
     freshSession = false;
   }

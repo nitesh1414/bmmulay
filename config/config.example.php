@@ -24,9 +24,15 @@ return [
     // Site
     // ------------------------------------------------------------------
     'app' => [
-        // Absolute URL of the site, without a trailing slash.
-        // Example: 'https://bmmulay.com'  or  'http://localhost:8080'
+        // Canonical URL of the site, without a trailing slash.
+        // Links are built from the current request (so a subfolder install or a
+        // different port keeps working); this value is the fallback used by
+        // CLI scripts such as the installer.
         'url'          => 'http://localhost:8080',
+        // Optional. Leave empty to auto-detect from where index.php is served —
+        // '/LIVEpro/bmmulay' under XAMPP, '' at the document root. Set it only
+        // when a proxy hides the real path.
+        'base_path'    => '',
         'name'         => 'B M Mulay & Co.',
         'tagline'      => 'Chartered Accountants · Nagpur',
         'env'          => 'production',   // production | development

@@ -14,7 +14,9 @@ DirectoryIndex index.php
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteBase /
+
+    # NOTE: no RewriteBase. The app works at the document root *and* in a
+    # subdirectory (htdocs/LIVEpro/bmmulay); RewriteBase would pin it to one.
 
     # Leave real files and folders alone (assets, uploads, sitemap.xml …)
     RewriteCond %{REQUEST_FILENAME} -f [OR]

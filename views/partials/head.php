@@ -44,6 +44,7 @@ $noindex = $noindex ?? false;
 <meta name="twitter:image" content="<?= e($ogImageUrl) ?>">
 
 <!-- PWA -->
+<script>window.BMM_BASE = <?= json_encode(site_base_path(), JSON_UNESCAPED_SLASHES) ?>;</script>
 <link rel="manifest" href="<?= url('manifest.webmanifest') ?>">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">

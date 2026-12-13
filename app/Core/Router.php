@@ -42,10 +42,34 @@ final class Router
         ];
     }
 
+    /**
+     * The current request path with the install directory removed.
+     *
+     * The app may live in a subdirectory (…/LIVEpro/bmmulay), and the rewrite
+     * hands us REQUEST_URI unchanged, so "/LIVEpro/bmmulay/blog" has to become
+     * "/blog" before it can match a route. REDIRECT_URL / PHP_SELF are used as
+     * a fallback for setups where mod_rewrite sets REQUEST_URI differently.
+     */
+    private static function path(): string
+    {
+        $uri = rawurldecode((string) (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/'));
+        $base = site_base_path();
+
+        if ($base !== '') {
+            if ($uri === $base) {
+                $uri = '/';
+            } elseif (str_starts_with($uri, $base . '/')) {
+                $uri = substr($uri, strlen($base));
+            }
+        }
+
+        return '/' . trim($uri, '/');
+    }
+
     public static function dispatch(): void
     {
         $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
-        $path = '/' . trim(rawurldecode(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/'), '/');
+        $path = self::path();
 
         // Allow method spoofing for HTML forms: <input name="_method" value="DELETE">
         if ($method === 'POST' && !empty($_POST['_method'])) {

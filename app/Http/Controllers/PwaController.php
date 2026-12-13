@@ -20,7 +20,7 @@ final class PwaController
 
         $name = (string) setting('site_name', 'B M Mulay & Co.');
         $manifest = [
-            'id'               => '/?source=pwa',
+            'id'               => base_url('?source=pwa'),
             'name'             => $name . ' — Chartered Accountants',
             'short_name'       => 'B M Mulay',
             'description'      => (string) setting('about_short', 'Tax, GST and appeals handled with care.'),
@@ -91,7 +91,7 @@ final class PwaController
     {
         header('Content-Type: application/javascript; charset=UTF-8');
         header('Cache-Control: no-cache, must-revalidate');
-        header('Service-Worker-Allowed: /');
+        header('Service-Worker-Allowed: ' . (site_base_path() !== '' ? site_base_path() . '/' : '/'));
 
         $version = Cache::version();
         Cache::put('sw_version', $version);

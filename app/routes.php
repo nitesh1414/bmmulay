@@ -38,7 +38,11 @@ Router::get('/feed.xml', [BlogController::class, 'feed'], 'feed');
 Router::get('/sitemap.xml', [BlogController::class, 'sitemap'], 'sitemap');
 Router::get('/robots.txt', static function (): void {
     header('Content-Type: text/plain; charset=UTF-8');
-    echo "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /uploads/tmp\n\nSitemap: " . base_url('sitemap.xml') . "\n";
+    // Disallow paths are relative to the domain, so the install directory has
+    // to be included when the app lives in a subfolder.
+    $base = site_base_path();
+    echo "User-agent: *\nAllow: /\nDisallow: " . $base . "/admin\nDisallow: " . $base . "/uploads/tmp"
+        . "\n\nSitemap: " . base_url('sitemap.xml') . "\n";
 }, 'robots');
 
 // PWA

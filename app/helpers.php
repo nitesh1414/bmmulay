@@ -35,11 +35,47 @@ if (!function_exists('e')) {
     }
 }
 
+if (!function_exists('site_base_path')) {
+    /**
+     * Path the app is served from, '' at the document root or
+     * '/LIVEpro/bmmulay' when installed in a subdirectory (see bootstrap).
+     */
+    function site_base_path(): string
+    {
+        $base = defined('BMM_BASE') ? (string) BMM_BASE : '';
+        // Never hand back a bare "/": callers join with "/" and would emit "//".
+        return $base === '/' ? '' : rtrim($base, '/');
+    }
+}
+
+if (!function_exists('site_origin')) {
+    /**
+     * Scheme + host the request arrived on.
+     *
+     * Derived from the request rather than `app.url` so a site installed in a
+     * subdirectory keeps working when the host or path changes (localhost,
+     * XAMPP's /LIVEpro/bmmulay, a LAN address …). `app.url` is only a fallback
+     * for CLI runs, where there is no request to inspect.
+     */
+    function site_origin(): string
+    {
+        $host = $_SERVER['HTTP_HOST'] ?? '';
+        if ($host === '') {
+            return rtrim((string) config('app.url', ''), '/');
+        }
+        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https')
+            || (int) ($_SERVER['SERVER_PORT'] ?? 0) === 443;
+
+        return ($https ? 'https://' : 'http://') . $host;
+    }
+}
+
 if (!function_exists('base_url')) {
     /** Absolute site URL with an optional path, e.g. base_url('blog'). */
     function base_url(string $path = ''): string
     {
-        $base = rtrim((string) config('app.url', ''), '/');
+        $base = site_origin() . site_base_path();
         return $path === '' ? $base : $base . '/' . ltrim($path, '/');
     }
 }
@@ -210,7 +246,7 @@ if (!function_exists('active_path')) {
     /** Returns 'is-active' when the current path matches. */
     function active_path(string $path, string $class = 'is-active'): string
     {
-        $current = trim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/', '/');
+        $current = current_path();
         $path = trim($path, '/');
         if ($path === '') {
             return $current === '' ? $class : '';
@@ -220,9 +256,15 @@ if (!function_exists('active_path')) {
 }
 
 if (!function_exists('current_path')) {
+    /** Request path relative to the install directory, without leading/trailing slashes. */
     function current_path(): string
     {
-        return trim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/', '/');
+        $uri = (string) (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/');
+        $base = site_base_path();
+        if ($base !== '' && str_starts_with($uri, $base)) {
+            $uri = substr($uri, strlen($base));
+        }
+        return trim($uri, '/');
     }
 }
 
